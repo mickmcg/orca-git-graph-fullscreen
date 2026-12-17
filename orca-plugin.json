@@ -1,0 +1,107 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "git-graph-fullscreen",
+  "name": "Git Graph (Full Screen)",
+  "version": "1.1.0",
+  "license": "MIT",
+  "author": {
+    "name": "Mick McGuinness",
+    "url": "https://github.com/mickmcg"
+  },
+  "repository": "https://github.com/mickmcg/orca-git-graph-fullscreen",
+  "homepage": "https://github.com/mickmcg/orca-git-graph-fullscreen",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/screenshots/cover.jpg",
+    "alt": "Git Graph (Full Screen) in Orca: a wide commit graph with coloured branch lanes, branch pills, and an open commit details panel."
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshots/overview.png",
+      "alt": "Full-width commit graph with coloured lanes, HEAD and branch pills, and an expanded commit showing metadata and a file tree.",
+      "caption": "Full-screen graph with inline commit details."
+    },
+    {
+      "path": "assets/screenshots/hover-card.png",
+      "alt": "Hover card on a commit dot showing the commit id, whether it is included in HEAD, and the branches pointing at it.",
+      "caption": "Hover a commit dot for HEAD and branch info."
+    },
+    {
+      "path": "assets/screenshots/add-tag.png",
+      "alt": "Add tag dialog with name, annotated or lightweight type, optional message and a push to remote checkbox.",
+      "caption": "Add an annotated tag and push it in one step."
+    }
+  ],
+  "description": "A full-screen Git graph for Orca with lanes, branch pills, hover cards, a file-tree commit view, and confirmed actions such as merge, checkout, and add tag (annotated, optional push).",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "git-graph",
+        "title": "Git Graph",
+        "icon": "branch",
+        "entry": "src/panel.html",
+        "ui": "html"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "git-graph-diff",
+        "title": "Git Graph Diff",
+        "extensions": [
+          ".git-graph-diff"
+        ],
+        "entry": "src/diff.html",
+        "priority": "default",
+        "contentKind": "text",
+        "frame": "isolated",
+        "icon": "assets/icon.png"
+      },
+      {
+        "id": "git-graph-main",
+        "title": "Git Graph",
+        "extensions": [
+          ".git-graph"
+        ],
+        "entry": "src/panel.html",
+        "priority": "default",
+        "contentKind": "text",
+        "frame": "isolated",
+        "icon": "assets/icon.png",
+        "filenames": [
+          "Git Graph"
+        ]
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "git-graph-main",
+        "title": "Git Graph",
+        "extension": ".git-graph",
+        "template": "templates/graph.git-graph",
+        "icon": "assets/icon.png"
+      }
+    ],
+    "commands": [
+      {
+        "id": "git-graph.open",
+        "title": "Git Graph: Open",
+        "when": "workspace"
+      }
+    ]
+  }
+}

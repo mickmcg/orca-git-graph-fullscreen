@@ -1,0 +1,18 @@
+{
+  "name": "orca-git-graph-fullscreen",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test src/*.test.mjs",
+    "validate": "orca plugin validate . --json"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mickmcg/orca-git-graph-fullscreen.git"
+  }
+}

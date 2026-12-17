@@ -1,0 +1,59 @@
+# Git Graph (Full Screen) for Orca
+
+A full-screen Git graph for [Orca](https://onorca.dev). It opens as a normal editor tab, so you get the whole window for lanes, branch labels and commit details, instead of a narrow sidebar panel.
+
+![Git Graph (Full Screen): coloured branch lanes, branch pills and an open commit details panel](assets/screenshots/cover.jpg)
+
+This is a fork of [Ky1ezer0/orca-git-graph](https://github.com/Ky1ezer0/orca-git-graph) (MIT), which provides the history view, the confirmed Git actions and most of the plumbing. Thank you to the original author. The layout and look are inspired by the Git Graph experience in VS Code. This project is not affiliated with it and contains none of its code.
+
+Requires Orca 1.4.248+ and Git.
+
+## Open it
+
+- Run **Git Graph: Open** from Orca's command palette. It opens a tab named **Git Graph** for the active workspace.
+- Or choose **Git Graph** from the tab bar `+` menu. Orca names those files `untitled-N.git-graph` and creates them in your project, so the palette command is tidier.
+
+The command keeps its document in `.orca/git-graph/`, and adds that folder to your repository's local `.git/info/exclude`. It never edits your `.gitignore`.
+
+## What it adds over the sidebar version
+
+- **Full-screen editor tab**, with a tab icon and name.
+- **Compact lane layout**: narrow 16px lanes, commits ordered by date, and merged-in branches that join an existing lane instead of opening duplicates. The graph column is capped at about 30% of the window.
+- **Branch pills** with a lane-coloured icon block and outline, for local and remote branches.
+- **Hover card** on a commit dot: the commit id, whether it is included in HEAD, and the branches that point at it.
+- **File tree** for a commit: single-child folders collapse onto one line, with icons and `( +4 | -2 )` line counts.
+- **Clickable parent hashes** that jump to the parent commit in the graph.
+- **Add Tag dialog** with annotated or lightweight tags, an optional message, and an optional **Push to remote** that pushes only that tag and never forces.
+- The table never scrolls sideways: long groups of branch pills truncate instead of widening it.
+
+![Full-width graph with inline commit details](assets/screenshots/overview.png)
+
+![Hover card on a commit dot](assets/screenshots/hover-card.png)
+
+![Add tag dialog with type, message and push option](assets/screenshots/add-tag.png)
+
+## Git actions
+
+Right-click a commit for checkout, branch, merge, rebase, cherry-pick, revert, reset, drop, tag, and stash actions. Every action asks for confirmation, disables Git hooks and signing, and refuses to run on a dirty working tree where that would lose work. **Pull** only fetches. The one network write is the optional tag push described above, which you opt into per tag.
+
+## Install
+
+When this plugin is listed in Orca's community catalog, install it from Orca's plugin browser.
+
+To run it from source:
+
+1. Clone this repository.
+2. Run `orca plugin dev load .` in its folder, and approve the access it asks for (read workspaces, its own storage).
+
+## Develop
+
+```bash
+npm test                    # Node's built-in test runner, no dependencies
+orca plugin validate .
+```
+
+`tests/ui-fixture.js` mocks the Orca frame API with demo data. Load `src/panel.html` with it in a browser to work on the UI without a real repository.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The original work is copyright Kylez; changes in this fork are copyright Mick McGuinness.
