@@ -8,6 +8,17 @@ const ui = Object.fromEntries(['fullscreen', 'fullscreen-bar', 'settings', 'sett
 const state = { workspaces: [], commits: [], refs: [], head: '', selected: '', snapshot: '', busy: false, workspaceNotice: '', fileView: 'tree', files: [], selectedFile: '', workingTree: null, branch: '', operation: '', actionBusy: false, workingSnapshot: '', historyRef: '' };
 let historyRequest, detailRequest, diffRequest, expansion;
 const WORKING = 'working-tree';
+// Remember what is open so a rebuilt tab (e.g. after viewing a file diff elsewhere) comes back the same.
+let viewReady = false, viewTimer;
+function saveView(now = false) {
+  if (!viewReady || !window.orca?.plugin || !ui.workspace.value) return;
+  clearTimeout(viewTimer);
+  const send = async () => {
+    const { isEditor } = await surface;
+    request('view-state-save', { workspaceId: ui.workspace.value, surface: isEditor ? 'editor' : 'sidebar', view: { selected: state.selected, file: state.selectedFile, ref: ui.ref.value, scroll: ui.history.scrollTop } }, new AbortController()).catch(() => {});
+  };
+  if (now) void send(); else viewTimer = setTimeout(send, 250);
+}
 let graphRows = new Map(), graphLayout = [];
 let graphWidth = 110, graphScale = 1;
 const compact = matchMedia('(max-width: 760px)');
@@ -55,6 +66,7 @@ function closeDetails(restoreFocus = false) {
   detailRequest?.abort(); diffRequest?.abort();
   const selected = state.selected;
   state.selected = '';
+  saveView();
   redrawGraphBoundary(selected);
   ui.details.hidden = true;
   document.body.append(ui.details);
@@ -466,6 +478,7 @@ async function showCommit(hash) {
   const controller = detailRequest = new AbortController();
   const previous = state.selected;
   state.selected = hash;
+  saveView();
   redrawGraphBoundary(previous); redrawGraphBoundary(hash);
   state.files = []; state.selectedFile = ''; renderFiles(state.files);
   for (const row of ui.commits.querySelectorAll('.commit')) { const selected = row.dataset.hash === hash; row.setAttribute('aria-pressed', String(selected)); row.setAttribute('aria-expanded', String(selected)); row.tabIndex = selected ? 0 : -1; }
@@ -499,6 +512,7 @@ async function showCommit(hash) {
 async function showDiff(hash, file, button) {
   diffRequest?.abort();
   state.selectedFile = file;
+  saveView();
   const controller = diffRequest = new AbortController();
   for (const item of ui.files.querySelectorAll('button')) item.setAttribute('aria-pressed', String(item === button));
   ui['diff-pane'].hidden = false;
@@ -627,7 +641,7 @@ ui['context-menu'].addEventListener('keydown', event => {
 });
 document.addEventListener('pointerdown', event => { if (!ui['context-menu'].contains(event.target)) closeMenu(); });
 ui.history.addEventListener('scroll', () => {
-  hideCommitTip();
+  hideCommitTip(); saveView();
   if (ui.history.scrollTop !== menuScrollTop || ui.history.scrollLeft !== menuScrollLeft) closeMenu();
 }, { passive: true });
 window.addEventListener('resize', () => closeMenu());
@@ -739,7 +753,7 @@ function autoRefresh() {
 const refreshTimer = setInterval(autoRefresh, 5000);
 window.addEventListener('focus', autoRefresh);
 document.addEventListener('visibilitychange', autoRefresh);
-window.addEventListener('pagehide', () => { clearInterval(refreshTimer); historyRequest?.abort(); detailRequest?.abort(); diffRequest?.abort(); });
+window.addEventListener('pagehide', () => { saveView(true); clearInterval(refreshTimer); historyRequest?.abort(); detailRequest?.abort(); diffRequest?.abort(); });
 
 // Only the sidebar panel needs this; the full-screen editor frame has orca.document and is already full screen.
 ui['fullscreen-bar'].hidden = !window.orca?.plugin || !!window.orca?.document;
@@ -750,7 +764,7 @@ ui.fullscreen.addEventListener('click', async () => {
 });
 ui.refresh.addEventListener('click', refresh);
 ui.workspace.addEventListener('change', () => { loadWorkspace().catch(error => status(ui.status, error.message, true)); });
-ui.ref.addEventListener('change', () => loadHistory());
+ui.ref.addEventListener('change', () => { loadHistory(); saveView(); });
 ui.more.addEventListener('click', () => loadHistory(true));
 ui.close.addEventListener('click', () => closeDetails(true));
 for (const mode of ['tree', 'list']) ui[mode + '-view'].addEventListener('click', () => { state.fileView = mode; renderFiles(state.files); });
@@ -770,7 +784,23 @@ function renderMessage(message) {
   ui.message.append(document.createTextNode(message.slice(index)));
 }
 
+async function restoreView(view) {
+  if (!view) return;
+  if (view.ref && view.ref !== ui.ref.value && [...ui.ref.options].some(option => option.value === view.ref)) { ui.ref.value = view.ref; await loadHistory(); }
+  if (view.selected) {
+    const present = () => view.selected === WORKING ? !!state.workingTree?.totalFiles : state.commits.some(commit => commit.hash === view.selected);
+    // The commit may be beyond the first page; page back a few times to find it.
+    for (let pages = 0; !present() && pages < 5 && !ui.more.hidden; pages++) await loadHistory(true);
+    if (present()) {
+      await showCommit(view.selected);
+      const button = view.file && [...ui.files.querySelectorAll('.file')].find(item => item.dataset.path === view.file);
+      if (button) { state.selectedFile = view.file; button.setAttribute('aria-pressed', 'true'); }
+    }
+  }
+  if (view.scroll) ui.history.scrollTop = view.scroll;
+}
 async function loadWorkspace() {
+  viewReady = false; clearTimeout(viewTimer);
   historyRequest?.abort(); closeDetails(); setBusy(true);
   const workspaceId = ui.workspace.value;
   ui.workspace.title = state.workspaces.find(w => w.id === workspaceId)?.path || '';
@@ -778,13 +808,16 @@ async function loadWorkspace() {
     const value = await request('preferences', { workspaceId }, new AbortController());
     if (ui.workspace.value !== workspaceId) return;
     prefs = { ...defaults, ...value }; applyRowLayout();
+    const view = await request('view-state', { workspaceId, surface: (await surface).isEditor ? 'editor' : 'sidebar' }, new AbortController()).catch(() => null);
     ui.ref.replaceChildren(new Option('All branches and tags', ''));
     await loadHistory();
     if (ui.workspace.value === workspaceId && prefs.initialBranch && [...ui.ref.options].some(option => option.value === prefs.initialBranch)) {
       ui.ref.value = prefs.initialBranch;
       await loadHistory();
     }
+    if (ui.workspace.value === workspaceId) await restoreView(view);
   } catch (error) { setBusy(false); status(ui.status, error.message, true); }
+  finally { if (ui.workspace.value === workspaceId) viewReady = true; }
 }
 setupSettings({
   getWorkspace: () => state.workspaces.find(w => w.id === ui.workspace.value),

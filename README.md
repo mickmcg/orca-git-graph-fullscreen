@@ -8,6 +8,12 @@ This is a fork of [Ky1ezer0/orca-git-graph](https://github.com/Ky1ezer0/orca-git
 
 Requires Orca 1.4.274+ and Git.
 
+## What's new in 1.4
+
+- Side-by-side diffs in the diff tab, with an Inline toggle.
+- The graph remembers the expanded commit, highlighted file, branch filter and scroll position when you return to the tab.
+- Fixed "Load older commits" failing with "history answered with a non-JSON value" (broken in 1.3.0).
+
 ## Upgrading from 1.2
 
 - Needs Orca 1.4.274 or newer (custom panel icon).
@@ -31,6 +37,8 @@ The command keeps its document in `.orca/git-graph/`, and adds that folder to yo
 - **Branch pills** with a lane-coloured icon block and outline, for local and remote branches.
 - **Hover card** on a commit dot: the commit id, whether it is included in HEAD, and the branches that point at it.
 - **File tree** for a commit: single-child folders collapse onto one line, with icons and `( +4 | -2 )` line counts.
+- **Remembers your place**: the expanded commit, highlighted file, branch filter and scroll position come back when you return to the tab (for example after opening a file's diff in another tab).
+- **Side-by-side diffs**: a file's diff tab opens as two columns (old on the left, new on the right) with the changed words highlighted. Use the toggle at the top right of the diff tab for the inline view; your choice is remembered.
 - **Clickable parent hashes** that jump to the parent commit in the graph.
 - **Branch pill menu**: right-click a branch for Checkout Branch (a remote-only branch gets a tracking local branch), Merge into current branch, Select in Branches Dropdown and Copy Branch Name.
 - **Add Tag dialog** with annotated or lightweight tags, an optional message, and an optional **Push to remote** that pushes only that tag and never forces.

@@ -384,3 +384,19 @@ test('working-tree reads never run configured clean or process filters', async t
   await assert.rejects(readFile(join(r.path, 'process-ran')), { code: 'ENOENT' });
   assert.deepEqual(await readFile(join(r.path, '.git/index')), index);
 });
+
+test('history pages after the first contain only JSON values (Orca rejects undefined members)', async t => {
+  const r = await repo(t);
+  // Page 2 starts at offset 200, so the repository needs more than one page of commits.
+  await r.file('seed', 'seed'); await r.commit('seed');
+  for (let i = 0; i < 201; i++) await r.git('commit', '--allow-empty', '-q', '-m', 'c' + i);
+  const first = await readHistory(r.path, {});
+  assert.equal(first.hasMore, true);
+  const later = await readHistory(r.path, { offset: 200, snapshot: first.snapshot });
+  const walk = (value, where) => {
+    assert.notEqual(value, undefined, 'undefined at ' + where);
+    if (value && typeof value === 'object') for (const [key, item] of Object.entries(value)) walk(item, where + '.' + key);
+  };
+  walk(later, 'page');
+  assert.ok(!('workingSnapshot' in later));
+});

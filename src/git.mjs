@@ -207,7 +207,8 @@ export async function readHistory(path, { offset = 0, ref = '', snapshot = '', s
   const raw = revisions.length && (head || refs.length || reflog) ? await git(path, ['log', ...(firstParent ? ['--first-parent'] : []), '--date-order', '-z', '--format=%H%x00%P%x00%an%x00%aI%x00%s', '--max-count=' + (PAGE_SIZE + 1), '--skip=' + offset, ...revisions, '--'], { signal }) : '';
   const all = parseLog(raw);
   // shortcut: keep at most 2,000 rows in the DOM; add virtualization for larger browsing sessions.
-  return { workingSnapshot, ...(rawWorkingStatus === null ? {} : { workingTree: { totalFiles: parseStatus(rawWorkingStatus).length } }), commits: all.slice(0, PAGE_SIZE), refs: refs.slice(0, 2000), refsTruncated: refs.length > 2000, head, branch: branch.trim(), shallow: shallow.trim() === 'true', snapshot: currentSnapshot, hasMore: all.length > PAGE_SIZE && offset + PAGE_SIZE < MAX_COMMITS, limited: all.length > PAGE_SIZE && offset + PAGE_SIZE >= MAX_COMMITS };
+  // Orca rejects replies containing undefined, so leave workingSnapshot out on pages that have none.
+  return { ...(workingSnapshot === undefined ? {} : { workingSnapshot }), ...(rawWorkingStatus === null ? {} : { workingTree: { totalFiles: parseStatus(rawWorkingStatus).length } }), commits: all.slice(0, PAGE_SIZE), refs: refs.slice(0, 2000), refsTruncated: refs.length > 2000, head, branch: branch.trim(), shallow: shallow.trim() === 'true', snapshot: currentSnapshot, hasMore: all.length > PAGE_SIZE && offset + PAGE_SIZE < MAX_COMMITS, limited: all.length > PAGE_SIZE && offset + PAGE_SIZE >= MAX_COMMITS };
 }
 
 export async function readDetails(path, hash, signal) {

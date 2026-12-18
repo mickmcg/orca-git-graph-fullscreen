@@ -6,3 +6,23 @@
 .patch-line { display: flex; min-width: max-content; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; tab-size: 4; }
 .patch-number { display: inline-block; width: 5em; flex: none; text-align: right; padding-right: 12px; color: var(--muted); user-select: none; }
 .patch-code { padding: 0 16px; }
+
+.layout-toggle { display: flex; gap: 0; align-self: center; }
+.layout-toggle button { border-radius: 0; min-height: 26px; padding: 2px 12px; font-size: 12px; }
+.layout-toggle button:first-child { border-radius: 3px 0 0 3px; }
+.layout-toggle button:last-child { border-radius: 0 3px 3px 0; border-left: 0; }
+.layout-toggle button[aria-pressed="true"] { background: var(--selected); color: var(--orca-foreground, #d4d4d4); }
+.diff-editor #patch.split { padding: 0; }
+.split-row { display: grid; grid-template-columns: 4.2em minmax(0, 1fr) 4.2em minmax(0, 1fr); font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4; }
+.split-number { text-align: right; padding-right: 10px; color: var(--muted); user-select: none; border-right: 1px solid var(--border); }
+.split-number:nth-child(3) { border-left: 1px solid var(--border); }
+.split-code { padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.split-number.remove, .split-code.remove { background: color-mix(in srgb, #e5484d 16%, transparent); }
+.split-number.add, .split-code.add { background: color-mix(in srgb, #30a46c 16%, transparent); }
+.split-number.blank, .split-code.blank { background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--muted) 22%, transparent) 4px 5px); }
+.split-code mark { color: inherit; border-radius: 2px; }
+.split-code mark.remove { background: color-mix(in srgb, #e5484d 45%, transparent); }
+.split-code mark.add { background: color-mix(in srgb, #30a46c 45%, transparent); }
+.split-full { padding: 2px 12px; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.split-full.hunk { color: var(--orca-primary, #87b6ff); background: color-mix(in srgb, var(--orca-primary, #87b6ff) 8%, transparent); margin-top: 4px; }
+.split-full.meta { color: var(--muted); }

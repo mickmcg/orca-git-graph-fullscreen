@@ -3,6 +3,7 @@ import { readConfiguration, changeConfiguration, readPreferences, savePreference
 import { runAction, operationState } from './actions.mjs';
 import { prepareGraphFile, openGraphEditor } from './open-graph.mjs';
 import { realpath } from 'node:fs/promises';
+import { readView, saveView } from './view-state.mjs';
 import { readHistory, readDetails, readDiff, readWorkingDetails, readWorkingDiff } from './git.mjs';
 
 export default function activate(orca) {
@@ -21,8 +22,10 @@ export default function activate(orca) {
   function handle(name, callback) {
     orca.panels.handle(name, async (input, { signal }) => {
       const output = await callback(input, signal);
-      if (Buffer.byteLength(JSON.stringify(output), 'utf8') > 900000) throw new Error('This result is too large for Orca. Try a narrower history filter.');
-      return output;
+      const json = JSON.stringify(output);
+      if (json !== undefined && Buffer.byteLength(json, 'utf8') > 900000) throw new Error('This result is too large for Orca. Try a narrower history filter.');
+      // Orca rejects undefined members that JSON.stringify would silently drop, so send the round-tripped value.
+      return json === undefined ? output : JSON.parse(json);
     });
   }
   handle('workspaces', async input => {
@@ -41,6 +44,11 @@ export default function activate(orca) {
     const preferences = await readPreferences(orca);
     return { ...await readHistory(path, { ...input, ...preferences, signal }), operation: await operationState(path) };
   });
+  // Which diff layout the Git Graph diff tab uses (side by side or inline); shared by every project.
+  handle('diff-layout', async () => ({ layout: (await orca.storage.get('diffLayout')) === 'unified' ? 'unified' : 'split' }));
+  handle('diff-layout-save', async input => { const layout = input?.layout === 'unified' ? 'unified' : 'split'; await orca.storage.set('diffLayout', layout); return { layout }; });
+  handle('view-state', async input => readView(orca, await selected(input), input.surface));
+  handle('view-state-save', async input => saveView(orca, await selected(input), input.surface, input.view));
   handle('preferences', async input => { await selected(input); return readPreferences(orca); });
   handle('preferences-save', async input => { await selected(input); return savePreferences(orca, input.preferences); });
   handle('configuration', async input => readConfiguration(await selected(input)));
