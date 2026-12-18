@@ -300,6 +300,8 @@ function renderCommits() {
       for (const ref of refs) {
         const badge = refPill(ref, COLORS[layout[i].color]);
         if (ref.kind === 'stash') badge.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); openMenu({ ...commit, stashName: ref.label }, row, event.clientX, event.clientY); });
+        // Right-clicking a branch pill gives branch actions (like VS Code Git Graph) instead of the commit menu.
+        else if ((ref.kind === 'branch' || ref.kind === 'remote') && ref.name) badge.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); openMenu({ ...commit, branchRef: ref }, row, event.clientX, event.clientY); });
         badges.append(badge);
       }
       summary.append(badges);
@@ -539,6 +541,10 @@ const menuItems = [
   ['merge', 'Merge into current branch…'], ['rebase', 'Rebase current branch on this Commit…'], ['reset', 'Reset current branch to this Commit…'], null,
   ['copy-hash', 'Copy Commit Hash to Clipboard'], ['copy-subject', 'Copy Commit Subject to Clipboard']
 ];
+const branchMenuItems = [
+  ['checkout-branch', 'Checkout Branch…'], ['merge-branch', 'Merge into current branch…'], null,
+  ['select-branch', 'Select in Branches Dropdown'], ['copy-branch', 'Copy Branch Name to Clipboard']
+];
 const stashMenuItems = [
   ['stash-apply', 'Apply Stash…'], ['stash-branch', 'Create Branch from Stash…'],
   ['stash-pop', 'Pop Stash…'], ['stash-drop', 'Drop Stash…'], null,
@@ -569,16 +575,18 @@ function openMenu(commit, row, x, y) {
   menuAnchor = row;
   menuScrollTop = ui.history.scrollTop; menuScrollLeft = ui.history.scrollLeft;
   const menu = ui['context-menu']; menu.replaceChildren();
-  menu.setAttribute('aria-label', commit.workingTree ? 'Uncommitted changes actions' : stashName ? 'Stash actions' : 'Commit actions');
-  for (const item of commit.workingTree ? workingMenuItems : stashName ? stashMenuItems : menuItems) {
+  const branchRef = commit.branchRef, isCurrentBranch = branchRef?.kind === 'branch' && branchRef.label === state.branch;
+  menu.setAttribute('aria-label', commit.workingTree ? 'Uncommitted changes actions' : branchRef ? 'Branch actions' : stashName ? 'Stash actions' : 'Commit actions');
+  for (const item of commit.workingTree ? workingMenuItems : branchRef ? branchMenuItems : stashName ? stashMenuItems : menuItems) {
     if (!item) { const separator = node('hr'); separator.setAttribute('role', 'separator'); menu.append(separator); continue; }
-    const [action, label] = item, button = node('button', '', label);
+    const [action, label] = item, button = node('button', '', action === 'select-branch' && ui.ref.value === branchRef.name ? 'Unselect in Branches Dropdown' : label);
     button.type = 'button'; button.setAttribute('role', 'menuitem'); button.tabIndex = -1;
-    button.disabled = !action.startsWith('copy-') && (!!state.operation || (['merge', 'rebase', 'reset', 'drop'].includes(action) && !state.branch) || (action === 'drop' && commit.parents.length !== 1) || (['stash-working', 'reset-working'].includes(action) && !state.head));
+    button.disabled = !action.startsWith('copy-') && action !== 'select-branch' && (!!state.operation || (action === 'checkout-branch' && isCurrentBranch) || (action === 'merge-branch' && (!state.branch || isCurrentBranch)) || (['merge', 'rebase', 'reset', 'drop'].includes(action) && !state.branch) || (action === 'drop' && commit.parents.length !== 1) || (['stash-working', 'reset-working'].includes(action) && !state.head));
     button.addEventListener('click', async () => {
       closeMenu(true);
-      if (action.startsWith('copy-')) {
-        try { await copyText(action === 'copy-hash' ? commit.hash : action === 'copy-stash-name' ? stashName : commit.subject); status(ui.status, 'Copied to clipboard.'); }
+      if (action === 'select-branch') { ui.ref.value = ui.ref.value === branchRef.name ? '' : branchRef.name; loadHistory(); }
+      else if (action.startsWith('copy-')) {
+        try { await copyText(action === 'copy-hash' ? commit.hash : action === 'copy-stash-name' ? stashName : action === 'copy-branch' ? branchRef.label : commit.subject); status(ui.status, 'Copied to clipboard.'); }
         catch (error) { status(ui.status, error.message, true); }
       } else openAction(action, commit);
     });
@@ -610,8 +618,9 @@ window.addEventListener('blur', () => closeMenu());
 function openAction(action, commit) {
   if (state.busy || state.actionBusy) return;
   pendingAction = { action, ...(commit?.workingTree ? { expectedWorkingSnapshot: state.workingSnapshot } : commit ? { hash: commit.hash } : {}), expectedHead: state.head, expectedBranch: state.branch, workspaceId: ui.workspace.value, operation: state.operation };
+  if (commit?.branchRef) pendingAction.ref = commit.branchRef.name;
   if (commit?.stashName) Object.assign(pendingAction, { stashName: commit.stashName, expectedWorkingSnapshot: state.workingSnapshot });
-  const label = [...menuItems, ...workingMenuItems, ...stashMenuItems].find(item => item?.[0] === action)?.[1].replace(/…$/, '') || ({ continue: 'Continue ' + state.operation, abort: 'Abort ' + state.operation }[action]);
+  const label = [...menuItems, ...branchMenuItems, ...workingMenuItems, ...stashMenuItems].find(item => item?.[0] === action)?.[1].replace(/…$/, '') || ({ continue: 'Continue ' + state.operation, abort: 'Abort ' + state.operation }[action]);
   ui['action-title'].textContent = label;
   const descriptions = {
     'stash-apply': 'Apply this stash to a clean working tree, keeping the stash. Conflicts may require resolution outside Git Graph.',
@@ -623,6 +632,8 @@ function openAction(action, commit) {
     'clean-working': 'Permanently delete non-ignored untracked files and directories. Tracked files, ignored files, and nested Git repositories are kept. This cannot be undone by Git.',
     tag: 'Create a lightweight tag at this commit. Existing tags are never overwritten.',
     branch: 'Create a local branch at this commit without switching branches.',
+    'checkout-branch': 'Switch to this branch. A remote-only branch gets a new local branch that tracks it. Requires a clean working tree.',
+    'merge-branch': 'Merge this branch into the current branch. This may create a merge commit or require conflict resolution.',
     checkout: 'Check out this commit with a detached HEAD. Create a branch before making new commits you want to keep.',
     'cherry-pick': 'Apply this commit to HEAD and create a new commit. Conflicts may require resolution.',
     revert: 'Create a new commit that undoes this commit. Existing history is preserved.',
@@ -633,7 +644,7 @@ function openAction(action, commit) {
     continue: 'Continue the in-progress operation after resolving conflicts and staging the resolved files outside Git Graph.',
     abort: 'Abort the in-progress operation and restore its starting state. Conflict-resolution edits will be lost.'
   };
-  ui['action-description'].textContent = (state.workspaces.find(w => w.id === ui.workspace.value)?.path || '') + '\nCurrent branch: ' + (state.branch || 'Detached HEAD') + (commit && !commit.workingTree ? (commit.stashName ? '\nStash: ' + commit.stashName + ' — ' : '\nCommit: ') + commit.hash.slice(0, 12) + ' — ' + commit.subject : '') + '\n\n' + descriptions[action] + '\n\nGit hooks and commit/tag signing are disabled for these actions.';
+  ui['action-description'].textContent = (state.workspaces.find(w => w.id === ui.workspace.value)?.path || '') + '\nCurrent branch: ' + (state.branch || 'Detached HEAD') + (commit && !commit.workingTree ? (commit.branchRef ? '\nBranch: ' + commit.branchRef.label + ' — ' : commit.stashName ? '\nStash: ' + commit.stashName + ' — ' : '\nCommit: ') + commit.hash.slice(0, 12) + ' — ' + commit.subject : '') + '\n\n' + descriptions[action] + '\n\nGit hooks and commit/tag signing are disabled for these actions.';
   ui['action-name-label'].hidden = !['tag', 'branch', 'stash-branch'].includes(action);
   ui['action-name'].required = !ui['action-name-label'].hidden;
   ui['action-name'].value = '';

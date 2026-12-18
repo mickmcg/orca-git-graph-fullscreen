@@ -23,6 +23,7 @@ The command keeps its document in `.orca/git-graph/`, and adds that folder to yo
 - **Hover card** on a commit dot: the commit id, whether it is included in HEAD, and the branches that point at it.
 - **File tree** for a commit: single-child folders collapse onto one line, with icons and `( +4 | -2 )` line counts.
 - **Clickable parent hashes** that jump to the parent commit in the graph.
+- **Branch pill menu**: right-click a branch for Checkout Branch (a remote-only branch gets a tracking local branch), Merge into current branch, Select in Branches Dropdown and Copy Branch Name.
 - **Add Tag dialog** with annotated or lightweight tags, an optional message, and an optional **Push to remote** that pushes only that tag and never forces.
 - The table never scrolls sideways: long groups of branch pills truncate instead of widening it.
 
@@ -34,7 +35,7 @@ The command keeps its document in `.orca/git-graph/`, and adds that folder to yo
 
 ## Git actions
 
-Right-click a commit for checkout, branch, merge, rebase, cherry-pick, revert, reset, drop, tag, and stash actions. Every action asks for confirmation, disables Git hooks and signing, and refuses to run on a dirty working tree where that would lose work. **Pull** only fetches. The one network write is the optional tag push described above, which you opt into per tag.
+Right-click a commit (or a branch pill, see above) for checkout, branch, merge, rebase, cherry-pick, revert, reset, drop, tag, and stash actions. Every action asks for confirmation, disables Git hooks and signing, and refuses to run on a dirty working tree where that would lose work. **Pull** only fetches. The one network write is the optional tag push described above, which you opt into per tag.
 
 ## Install
 

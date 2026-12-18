@@ -292,3 +292,30 @@ test('tags can be annotated with an optional message, or lightweight', async t =
   await r.act('tag', { name: 'v9', tagType: 'annotated', message: 'Ship it', push: true });
   assert.equal((await exec('git', ['-C', bare, 'cat-file', '-t', 'refs/tags/v9'])).stdout.trim(), 'tag');
 });
+
+test('branch actions check out local and remote branches and merge them by name', async t => {
+  const r = await repo(t); await r.commit('root');
+  const remote = await mkdtemp(join(tmpdir(), 'graph-remote-')); t.after(() => rm(remote, { recursive: true, force: true }));
+  await exec('git', ['init', '--bare', '-b', 'main', remote]);
+  await r.git('remote', 'add', 'origin', remote);
+  await r.git('checkout', '-b', 'feature/a'); const a = await r.commit('a');
+  await r.git('checkout', '-b', 'only-remote'); const b = await r.commit('b');
+  await r.git('push', 'origin', 'only-remote'); await r.git('checkout', 'main'); await r.git('branch', '-D', 'only-remote');
+  await r.git('fetch', 'origin');
+  const branchAct = (action, ref, hash) => r.act(action, { ref, hash });
+  await assert.rejects(branchAct('checkout-branch', '-bad', a), /Choose a branch/);
+  await assert.rejects(branchAct('checkout-branch', 'refs/heads/feature/a', b), /moved/);
+  await assert.rejects(branchAct('checkout-branch', 'refs/heads/main', await r.git('rev-parse', 'main')), /already checked out/);
+  await branchAct('checkout-branch', 'refs/heads/feature/a', a);
+  assert.equal(await r.git('branch', '--show-current'), 'feature/a');
+  await r.git('checkout', 'main');
+  await branchAct('checkout-branch', 'refs/remotes/origin/only-remote', b);
+  assert.equal(await r.git('branch', '--show-current'), 'only-remote');
+  assert.equal(await r.git('rev-parse', '--abbrev-ref', 'only-remote@{upstream}'), 'origin/only-remote');
+  await r.git('checkout', 'main'); await r.git('branch', '-D', 'only-remote');
+  await r.git('branch', 'only-remote', a);
+  await assert.rejects(branchAct('checkout-branch', 'refs/remotes/origin/only-remote', b), /already exists/);
+  await branchAct('merge-branch', 'refs/heads/feature/a', a);
+  assert.equal(await r.git('rev-parse', 'HEAD'), a);
+  await r.file('dirty', 'x'); await assert.rejects(branchAct('merge-branch', 'refs/remotes/origin/only-remote', b), /Commit or stash/);
+});

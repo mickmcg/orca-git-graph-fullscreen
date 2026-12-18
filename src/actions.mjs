@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { git, assertHash, readHistory } from './git.mjs';
 
 const active = new Set();
-const actions = new Set(['tag', 'branch', 'checkout', 'cherry-pick', 'revert', 'drop', 'merge', 'rebase', 'reset', 'fetch', 'continue', 'abort', 'stash-working', 'reset-working', 'clean-working', 'stash-apply', 'stash-branch', 'stash-pop', 'stash-drop']);
+const actions = new Set(['tag', 'branch', 'checkout', 'checkout-branch', 'merge-branch', 'cherry-pick', 'revert', 'drop', 'merge', 'rebase', 'reset', 'fetch', 'continue', 'abort', 'stash-working', 'reset-working', 'clean-working', 'stash-apply', 'stash-branch', 'stash-pop', 'stash-drop']);
 
 export async function operationState(path) {
   for (const [marker, operation] of [['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert'], ['MERGE_HEAD', 'merge']]) {
@@ -51,6 +51,14 @@ export async function runAction(path, input) {
       assertHash(hash);
       const resolved = (await git(path, ['rev-parse', '--verify', hash + '^{commit}'])).trim();
       if (resolved !== hash.toLowerCase()) throw new Error('Select a commit, not another Git object.');
+    }
+    let branchRef = '';
+    if (action === 'checkout-branch' || action === 'merge-branch') {
+      // The pill the user clicked must still point at the commit they saw.
+      branchRef = input.ref;
+      if (typeof branchRef !== 'string' || !/^refs\/(heads|remotes)\/[^-]/.test(branchRef) || branchRef.length > 400 || branchRef.includes('\0')) throw new Error('Choose a branch.');
+      await git(path, ['check-ref-format', branchRef]);
+      if ((await git(path, ['rev-parse', '--verify', branchRef + '^{commit}'])).trim() !== hash.toLowerCase()) throw new Error('That branch moved. Refresh and confirm the action again.');
     }
     if (action === 'tag' || action === 'branch' || action === 'stash-branch') {
       const name = input.name;
@@ -107,9 +115,25 @@ export async function runAction(path, input) {
     }
     // Refuse dirty worktrees even for hard reset: never silently destroy uncommitted work.
     if (await git(path, ['status', '--porcelain=v1', '--untracked-files=all'])) throw new Error('Commit or stash all local changes before this action.');
-    if (['merge', 'rebase', 'reset', 'drop'].includes(action) && !branch) throw new Error('Check out a local branch first; HEAD is detached.');
+    if (['merge', 'merge-branch', 'rebase', 'reset', 'drop'].includes(action) && !branch) throw new Error('Check out a local branch first; HEAD is detached.');
     let args;
     if (action === 'checkout') args = ['checkout', '--detach', hash];
+    else if (action === 'checkout-branch') {
+      if (branchRef.startsWith('refs/heads/')) {
+        if (branchRef === 'refs/heads/' + branch) throw new Error('That branch is already checked out.');
+        args = ['checkout', '--no-recurse-submodules', branchRef.slice('refs/heads/'.length), '--'];
+      } else {
+        // Remote-only branch: create a local branch that tracks it, as VS Code Git Graph does.
+        const local = branchRef.replace(/^refs\/remotes\/[^/]+\//, '');
+        if (!local || local === branchRef || local === 'HEAD') throw new Error('Choose a branch.');
+        if ((await git(path, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + local], { allowMissing: true })).trim()) throw new Error('A local branch named "' + local + '" already exists. Check that one out instead.');
+        args = ['checkout', '--no-recurse-submodules', '--track', '-b', local, branchRef.slice('refs/remotes/'.length)];
+      }
+    }
+    else if (action === 'merge-branch') {
+      if (branchRef === 'refs/heads/' + branch) throw new Error('Choose a different branch to merge into the current one.');
+      args = ['merge', '--no-edit', '--no-autostash', branchRef];
+    }
     else if (action === 'merge') args = ['merge', '--no-edit', '--no-autostash', hash];
     else if (action === 'rebase') args = ['rebase', '--rebase-merges', '--no-update-refs', '--no-autostash', hash];
     else if (action === 'reset') {
