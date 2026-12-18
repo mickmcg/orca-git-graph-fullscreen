@@ -3,7 +3,6 @@ node_modules/
 
 # Git Graph launcher documents are local UI files.
 *.git-graph
-!templates/graph.git-graph
 
 # Local snapshots, credentials and generated artifacts.
 *.git-graph-diff

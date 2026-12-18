@@ -4,7 +4,7 @@ import { refBadges } from './refs.mjs';
 import { COLORS, ROW_HEIGHT, LANE_WIDTH, GRAPH_PADDING, graphPaths, layoutGraph } from './graph.mjs';
 
 const $ = id => document.getElementById(id);
-const ui = Object.fromEntries(['settings', 'settings-page', 'search', 'search-count', 'search-prev', 'search-next', 'pull', 'context-menu', 'action-dialog', 'action-form', 'action-title', 'action-description', 'action-name-label', 'action-tagtype-label', 'action-tagtype', 'action-message-label', 'action-message', 'action-push-label', 'action-push', 'action-remote', 'action-name', 'action-mode-label', 'action-mode', 'action-parent-label', 'action-parent', 'action-cancel', 'action-submit', 'operation-bar', 'operation-message', 'operation-continue', 'operation-abort', 'workspace', 'ref', 'refresh', 'status', 'notice', 'history', 'commits', 'empty', 'more', 'details', 'detail-status', 'detail-content', 'commit-id', 'commit-parents', 'commit-author', 'commit-committer', 'commit-date', 'diff-pane', 'message', 'comparison', 'file-heading', 'files', 'diff-status', 'diff', 'close', 'tree-view', 'list-view'].map(id => [id, $(id)]));
+const ui = Object.fromEntries(['fullscreen', 'fullscreen-bar', 'settings', 'settings-page', 'search', 'search-count', 'search-prev', 'search-next', 'pull', 'context-menu', 'action-dialog', 'action-form', 'action-title', 'action-description', 'action-name-label', 'action-tagtype-label', 'action-tagtype', 'action-message-label', 'action-message', 'action-pull-label', 'action-pull', 'action-push-label', 'action-push', 'action-remote', 'action-name', 'action-mode-label', 'action-mode', 'action-parent-label', 'action-parent', 'action-cancel', 'action-submit', 'operation-bar', 'operation-message', 'operation-continue', 'operation-abort', 'workspace', 'ref', 'refresh', 'status', 'notice', 'history', 'commits', 'empty', 'more', 'details', 'detail-status', 'detail-content', 'commit-id', 'commit-parents', 'commit-author', 'commit-committer', 'commit-date', 'diff-pane', 'message', 'comparison', 'file-heading', 'files', 'diff-status', 'diff', 'close', 'tree-view', 'list-view'].map(id => [id, $(id)]));
 const state = { workspaces: [], commits: [], refs: [], head: '', selected: '', snapshot: '', busy: false, workspaceNotice: '', fileView: 'tree', files: [], selectedFile: '', workingTree: null, branch: '', operation: '', actionBusy: false, workingSnapshot: '', historyRef: '' };
 let historyRequest, detailRequest, diffRequest, expansion;
 const WORKING = 'working-tree';
@@ -407,6 +407,23 @@ async function loadHistory(append = false, quiet = false) {
     if (!controller.signal.aborted) { status(ui.status, error.message || String(error), true); if (!state.commits.length) empty('Choose another repository or press Refresh to retry.'); }
   } finally { if (!controller.signal.aborted) setBusy(false); }
 }
+// A full-screen tab is handed a document (its file records which project it belongs to); the sidebar panel is not.
+const surface = window.orca?.plugin && window.orca.document
+  ? Promise.race([
+    window.orca.document.get().then(doc => { let workspace = ''; try { workspace = String(JSON.parse(doc.content?.text || '{}').workspace || ''); } catch {} return { isEditor: true, workspace }; }, () => ({ isEditor: false, workspace: '' })),
+    new Promise(resolve => setTimeout(resolve, 1500, { isEditor: false, workspace: '' }))
+  ])
+  : Promise.resolve({ isEditor: false, workspace: '' });
+const editorWorkspace = surface.then(info => info.workspace);
+// The sidebar panel stays open when you switch Orca projects, so follow the focused workspace.
+surface.then(info => {
+  if (info.isEditor || !window.orca?.on) return;
+  window.orca.on('workspace.changed', ({ context }) => {
+    const id = context?.workspaceId;
+    if (!id || id === ui.workspace.value || !state.workspaces.some(w => w.id === id)) return;
+    ui.workspace.value = id; ui.workspace.dispatchEvent(new Event('change'));
+  });
+});
 async function refresh() {
   if (state.actionBusy) return;
   closeMenu();
@@ -414,7 +431,7 @@ async function refresh() {
   const controller = historyRequest = new AbortController();
   setBusy(true); status(ui.status, 'Loading workspaces…');
   try {
-    const result = await request('workspaces', {}, controller);
+    const result = await request('workspaces', { workspace: await editorWorkspace }, controller);
     if (controller.signal.aborted) return;
     const previous = ui.workspace.value;
     state.workspaces = result.workspaces;
@@ -542,7 +559,7 @@ const menuItems = [
   ['copy-hash', 'Copy Commit Hash to Clipboard'], ['copy-subject', 'Copy Commit Subject to Clipboard']
 ];
 const branchMenuItems = [
-  ['checkout-branch', 'Checkout Branch…'], ['merge-branch', 'Merge into current branch…'], null,
+  ['checkout-branch', 'Checkout Branch…'], ['merge-branch', 'Merge into current branch…'], ['pull-branch', 'Pull into current branch…'], null,
   ['select-branch', 'Select in Branches Dropdown'], ['copy-branch', 'Copy Branch Name to Clipboard']
 ];
 const stashMenuItems = [
@@ -578,10 +595,11 @@ function openMenu(commit, row, x, y) {
   const branchRef = commit.branchRef, isCurrentBranch = branchRef?.kind === 'branch' && branchRef.label === state.branch;
   menu.setAttribute('aria-label', commit.workingTree ? 'Uncommitted changes actions' : branchRef ? 'Branch actions' : stashName ? 'Stash actions' : 'Commit actions');
   for (const item of commit.workingTree ? workingMenuItems : branchRef ? branchMenuItems : stashName ? stashMenuItems : menuItems) {
+    if (item?.[0] === 'pull-branch' && branchRef.kind !== 'remote') continue;
     if (!item) { const separator = node('hr'); separator.setAttribute('role', 'separator'); menu.append(separator); continue; }
     const [action, label] = item, button = node('button', '', action === 'select-branch' && ui.ref.value === branchRef.name ? 'Unselect in Branches Dropdown' : label);
     button.type = 'button'; button.setAttribute('role', 'menuitem'); button.tabIndex = -1;
-    button.disabled = !action.startsWith('copy-') && action !== 'select-branch' && (!!state.operation || (action === 'checkout-branch' && isCurrentBranch) || (action === 'merge-branch' && (!state.branch || isCurrentBranch)) || (['merge', 'rebase', 'reset', 'drop'].includes(action) && !state.branch) || (action === 'drop' && commit.parents.length !== 1) || (['stash-working', 'reset-working'].includes(action) && !state.head));
+    button.disabled = !action.startsWith('copy-') && action !== 'select-branch' && (!!state.operation || (action === 'checkout-branch' && isCurrentBranch) || (action === 'merge-branch' && (!state.branch || isCurrentBranch)) || (action === 'pull-branch' && !state.branch) || (['merge', 'rebase', 'reset', 'drop'].includes(action) && !state.branch) || (action === 'drop' && commit.parents.length !== 1) || (['stash-working', 'reset-working'].includes(action) && !state.head));
     button.addEventListener('click', async () => {
       closeMenu(true);
       if (action === 'select-branch') { ui.ref.value = ui.ref.value === branchRef.name ? '' : branchRef.name; loadHistory(); }
@@ -633,6 +651,7 @@ function openAction(action, commit) {
     tag: 'Create a lightweight tag at this commit. Existing tags are never overwritten.',
     branch: 'Create a local branch at this commit without switching branches.',
     'checkout-branch': 'Switch to this branch. A remote-only branch gets a new local branch that tracks it. Requires a clean working tree.',
+    'pull-branch': 'Fetch this branch from its remote, then merge it into the current branch. Fast-forwards when possible, otherwise creates a merge commit. Requires a clean working tree.',
     'merge-branch': 'Merge this branch into the current branch. This may create a merge commit or require conflict resolution.',
     checkout: 'Check out this commit with a detached HEAD. Create a branch before making new commits you want to keep.',
     'cherry-pick': 'Apply this commit to HEAD and create a new commit. Conflicts may require resolution.',
@@ -645,6 +664,10 @@ function openAction(action, commit) {
     abort: 'Abort the in-progress operation and restore its starting state. Conflict-resolution edits will be lost.'
   };
   ui['action-description'].textContent = (state.workspaces.find(w => w.id === ui.workspace.value)?.path || '') + '\nCurrent branch: ' + (state.branch || 'Detached HEAD') + (commit && !commit.workingTree ? (commit.branchRef ? '\nBranch: ' + commit.branchRef.label + ' — ' : commit.stashName ? '\nStash: ' + commit.stashName + ' — ' : '\nCommit: ') + commit.hash.slice(0, 12) + ' — ' + commit.subject : '') + '\n\n' + descriptions[action] + '\n\nGit hooks and commit/tag signing are disabled for these actions.';
+  if (action === 'checkout-branch' && commit.branchRef.kind === 'remote') {
+    const local = commit.branchRef.label.replace(/^[^/]+\//, '');
+    if (state.refs.some(ref => ref.kind === 'branch' && ref.label === local)) ui['action-description'].textContent = ui['action-description'].textContent.replace(descriptions[action], 'A local branch named "' + local + '" already exists, so it will be checked out. Leave the box below ticked to also pull the remote changes into it (a merge if the branches have diverged).');
+  }
   ui['action-name-label'].hidden = !['tag', 'branch', 'stash-branch'].includes(action);
   ui['action-name'].required = !ui['action-name-label'].hidden;
   ui['action-name'].value = '';
@@ -660,6 +683,8 @@ function openAction(action, commit) {
   syncTagType();
   // Offer to push a new tag; remotes are read from the loaded remote-tracking refs.
   const remotes = [...new Set(state.refs.filter(ref => ref.kind === 'remote').map(ref => ref.label.split('/')[0]))];
+  const existingLocal = action === 'checkout-branch' && commit.branchRef.kind === 'remote' && state.refs.some(ref => ref.kind === 'branch' && ref.label === commit.branchRef.label.replace(/^[^/]+\//, ''));
+  ui['action-pull-label'].hidden = !existingLocal; ui['action-pull'].checked = existingLocal;
   ui['action-push-label'].hidden = action !== 'tag' || !remotes.length;
   ui['action-push'].checked = false;
   ui['action-remote'].replaceChildren(...remotes.map(remote => new Option(remote, remote)));
@@ -685,7 +710,7 @@ ui['action-dialog'].addEventListener('close', () => { pendingAction = undefined;
 ui['action-form'].addEventListener('submit', async event => {
   event.preventDefault();
   if (!pendingAction || state.actionBusy) return;
-  const input = { ...pendingAction, confirmed: true, name: ui['action-name'].value.trim(), mode: ui['action-mode'].value, mainline: Number(ui['action-parent'].value), ...(pendingAction.action === 'tag' ? { tagType: ui['action-tagtype'].value, message: ui['action-message'].value.trim() } : {}), ...(pendingAction.action === 'tag' && ui['action-push'].checked ? { push: true, remote: ui['action-remote'].value } : {}) };
+  const input = { ...pendingAction, confirmed: true, name: ui['action-name'].value.trim(), mode: ui['action-mode'].value, mainline: Number(ui['action-parent'].value), ...(pendingAction.action === 'tag' ? { tagType: ui['action-tagtype'].value, message: ui['action-message'].value.trim() } : {}), ...(pendingAction.action === 'checkout-branch' && !ui['action-pull-label'].hidden && ui['action-pull'].checked ? { pull: true } : {}), ...(pendingAction.action === 'tag' && ui['action-push'].checked ? { push: true, remote: ui['action-remote'].value } : {}) };
   ui['action-dialog'].close();
   await executeAction(input);
 });
@@ -716,6 +741,13 @@ window.addEventListener('focus', autoRefresh);
 document.addEventListener('visibilitychange', autoRefresh);
 window.addEventListener('pagehide', () => { clearInterval(refreshTimer); historyRequest?.abort(); detailRequest?.abort(); diffRequest?.abort(); });
 
+// Only the sidebar panel needs this; the full-screen editor frame has orca.document and is already full screen.
+ui['fullscreen-bar'].hidden = !window.orca?.plugin || !!window.orca?.document;
+if (window.orca?.plugin && window.orca.document) surface.then(info => { ui['fullscreen-bar'].hidden = info.isEditor; });
+ui.fullscreen.addEventListener('click', async () => {
+  try { status(ui.status, (await request('open-graph', {}, new AbortController())).message); }
+  catch (error) { status(ui.status, error.message || String(error), true); }
+});
 ui.refresh.addEventListener('click', refresh);
 ui.workspace.addEventListener('change', () => { loadWorkspace().catch(error => status(ui.status, error.message, true)); });
 ui.ref.addEventListener('change', () => loadHistory());

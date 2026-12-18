@@ -8,6 +8,9 @@
   <script type="module" src="panel.mjs"></script>
 </head>
 <body>
+  <div id="fullscreen-bar" class="fullscreen-bar" hidden>
+    <button id="fullscreen" type="button" title="Open Git Graph full screen in an editor tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Open full screen</span></button>
+  </div>
   <header class="toolbar">
     <h1>Git Graph</h1>
     <div class="control"><label for="workspace">Repository</label><select id="workspace" disabled><option>Loading workspaces…</option></select></div>
@@ -19,7 +22,7 @@
         <button id="search-prev" class="icon-button" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
         <button id="search-next" class="icon-button" type="button" aria-label="Next match" title="Next match (Enter)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
-      <button id="pull" type="button" title="Fetch all remotes without merging or changing your working files" disabled>Pull</button>
+      <button id="pull" type="button" title="Fetch all remotes, then fast-forward the current branch to its upstream if that is safe (never creates a merge commit)" disabled>Pull</button>
       <button id="refresh" class="icon-button" type="button" aria-label="Refresh" title="Refresh workspaces and history; local changes also refresh every 5 seconds while visible"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9"/></svg></button>
       <button id="settings" class="icon-button" type="button" aria-label="Git Graph settings" title="Git Graph settings" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l.6 3 2.6 1.5 2.8-.9 3 5.2-2.2 2.1v3L24 19l-3 5.2-2.8-.9L15.6 25 15 28H9l-.6-3-2.6-1.7-2.8.9L0 19l2.2-2.1v-3L0 11.8l3-5.2 2.8.9L8.4 6Z" transform="translate(3 1) scale(.75)"/><circle cx="12" cy="12" r="3"/></svg></button>
     </div>
@@ -70,6 +73,7 @@
       <label id="action-name-label" for="action-name" hidden><span class="lbl">Name</span><input id="action-name" type="text" maxlength="200" autocomplete="off"><span class="tag-info" title="Existing tags are never overwritten. Git hooks and tag signing are disabled for this action." aria-hidden="true">ⓘ</span></label>
       <label id="action-tagtype-label" for="action-tagtype" hidden><span class="lbl">Type</span><select id="action-tagtype"><option value="annotated">Annotated</option><option value="lightweight">Lightweight</option></select><span></span></label>
       <label id="action-message-label" for="action-message" hidden><span class="lbl">Message</span><input id="action-message" type="text" maxlength="2000" autocomplete="off" placeholder="Optional"><span class="tag-info" title="Only annotated tags store a message, plus the tagger and date." aria-hidden="true">ⓘ</span></label>
+      <label id="action-pull-label" class="check-setting" hidden><input id="action-pull" type="checkbox"> <span>Pull changes from the remote branch after checking out</span></label>
       <label id="action-push-label" class="check-setting" hidden><span class="lbl">Push to remote</span><span class="push-controls"><input id="action-push" type="checkbox"><select id="action-remote" aria-label="Remote" hidden></select></span><span class="tag-info" title="Pushes only this tag to the chosen remote. It is never forced." aria-hidden="true">ⓘ</span></label>
       <label id="action-mode-label" for="action-mode" hidden>Reset mode<select id="action-mode"><option value="soft">Soft — keep changes staged</option><option value="mixed">Mixed — keep changes unstaged</option><option value="hard">Hard — discard changes from removed commits</option></select></label>
       <label id="action-parent-label" for="action-parent" hidden>Mainline parent<select id="action-parent"></select></label>

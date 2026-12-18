@@ -2,6 +2,7 @@ import { openCachedDiff } from './diff-cache.mjs';
 import { readConfiguration, changeConfiguration, readPreferences, savePreferences } from './repository-settings.mjs';
 import { runAction, operationState } from './actions.mjs';
 import { prepareGraphFile, openGraphEditor } from './open-graph.mjs';
+import { realpath } from 'node:fs/promises';
 import { readHistory, readDetails, readDiff, readWorkingDetails, readWorkingDiff } from './git.mjs';
 
 export default function activate(orca) {
@@ -24,10 +25,16 @@ export default function activate(orca) {
       return output;
     });
   }
-  handle('workspaces', async () => {
+  handle('workspaces', async input => {
     const [result, context] = await Promise.all([list(), orca.host.call('workspace.readContext')]);
+    // A full-screen tab names the project its file belongs to; that beats guessing from Orca's current context.
+    const wanted = typeof input?.workspace === 'string' && input.workspace ? await realpath(input.workspace).catch(() => '') : '';
+    let own;
+    if (wanted) for (const w of result.workspaces) if (await realpath(w.path).catch(() => '') === wanted) { own = w; break; }
+    // Prefer the focused workspace's id; name + branch alone is ambiguous (many projects are "main" on "main").
+    const focused = result.workspaces.find(w => context?.workspaceId != null && w.id === context.workspaceId);
     const matches = result.workspaces.filter(w => w.name === context?.displayName && w.branch === context?.branch);
-    return { ...result, selectedId: matches.length === 1 ? matches[0].id : null };
+    return { ...result, selectedId: own?.id ?? focused?.id ?? (matches.length === 1 ? matches[0].id : null) };
   });
   handle('history', async (input, signal) => {
     const path = await selected(input);

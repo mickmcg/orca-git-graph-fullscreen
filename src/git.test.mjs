@@ -171,9 +171,12 @@ test('manifest declares workspace access and points to existing entrypoints', as
   assert.deepEqual(manifest.capabilities, [{ kind: 'workspace:read' }, { kind: 'storage:own' }]);
   assert.deepEqual(manifest.contributes.customEditors.map(editor => editor.extensions), [['.git-graph-diff'], ['.git-graph']]);
   await readFile(new URL('../' + manifest.contributes.customEditors[0].entry, import.meta.url));
-  assert.deepEqual(manifest.contributes.newFiles.map(file => file.extension), ['.git-graph']);
-  await readFile(new URL('../' + manifest.contributes.newFiles[0].template, import.meta.url));
-  assert.deepEqual(manifest.contributes.panels, [{ id: 'git-graph', title: 'Git Graph', icon: 'branch', entry: 'src/panel.html', ui: 'html' }]);
+  // No newFiles entry: Orca would name its files untitled-N.git-graph and drop them in the project root.
+  assert.equal(manifest.contributes.newFiles, undefined);
+  // The panel icon is custom SVG path data so it differs from Orca's built-in Source Control branch icon.
+  const [panel] = manifest.contributes.panels;
+  assert.deepEqual({ ...panel, icon: undefined }, { id: 'git-graph', title: 'Git Graph', icon: undefined, entry: 'src/panel.html', ui: 'html' });
+  assert.match(panel.icon.path, /^M[-MmLlHhVvCcSsQqTtAaZz0-9.,\s]+$/);
   await readFile(new URL('../' + manifest.main, import.meta.url));
   await readFile(new URL('../' + manifest.contributes.panels[0].entry, import.meta.url));
 });

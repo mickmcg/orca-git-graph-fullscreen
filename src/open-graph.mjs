@@ -1,4 +1,4 @@
-import { mkdir, writeFile, lstat, realpath } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from './git.mjs';
 import { execFile } from 'node:child_process';
@@ -21,8 +21,14 @@ export async function prepareGraphFile(workspacePath, signal) {
   }
   await ensureLocalExclude(root, FOLDER, signal);
   const file = join(root, FOLDER, GRAPH_FILE_NAME);
-  try { await writeFile(file, '{"version":1}\n', { flag: 'wx', mode: 0o600 }); }
-  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  // The file records its project, so the editor tab opens on the right repository whatever Orca's current context is.
+  const content = JSON.stringify({ version: 1, workspace: root }) + '\n';
+  try { await writeFile(file, content, { flag: 'wx', mode: 0o600 }); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    let recorded; try { recorded = JSON.parse(await readFile(file, 'utf8')).workspace; } catch { recorded = undefined; }
+    if (recorded !== root) await writeFile(file, content, { mode: 0o600 });
+  }
   return file;
 }
 

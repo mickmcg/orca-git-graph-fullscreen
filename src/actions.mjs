@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { git, assertHash, readHistory } from './git.mjs';
 
 const active = new Set();
-const actions = new Set(['tag', 'branch', 'checkout', 'checkout-branch', 'merge-branch', 'cherry-pick', 'revert', 'drop', 'merge', 'rebase', 'reset', 'fetch', 'continue', 'abort', 'stash-working', 'reset-working', 'clean-working', 'stash-apply', 'stash-branch', 'stash-pop', 'stash-drop']);
+const actions = new Set(['tag', 'branch', 'checkout', 'checkout-branch', 'merge-branch', 'pull-branch', 'cherry-pick', 'revert', 'drop', 'merge', 'rebase', 'reset', 'fetch', 'continue', 'abort', 'stash-working', 'reset-working', 'clean-working', 'stash-apply', 'stash-branch', 'stash-pop', 'stash-drop']);
 
 export async function operationState(path) {
   for (const [marker, operation] of [['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert'], ['MERGE_HEAD', 'merge']]) {
@@ -14,6 +14,19 @@ export async function operationState(path) {
   return '';
 }
 
+// Fetch one remote branch and merge it into the current branch (fast-forward when possible).
+async function pullRemoteBranch(path, branchRef, branch) {
+  const remotes = (await git(path, ['remote'])).split('\n').map(line => line.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  const remote = remotes.find(name => branchRef.startsWith('refs/remotes/' + name + '/'));
+  const name = remote && branchRef.slice(('refs/remotes/' + remote + '/').length);
+  if (!remote || !name || name === 'HEAD') throw new Error('Choose a remote branch.');
+  await git(path, ['fetch', '--no-recurse-submodules', '--no-tags', '--', remote, '+refs/heads/' + name + ':' + branchRef], { write: true });
+  const before = (await git(path, ['rev-parse', 'HEAD'])).trim();
+  await git(path, ['merge', '--no-edit', '--no-autostash', branchRef], { write: true });
+  const after = (await git(path, ['rev-parse', 'HEAD'])).trim();
+  return after === before ? 'Already up to date with ' + remote + '/' + name + '.' : 'Pulled ' + remote + '/' + name + ' into ' + branch + '.';
+}
+
 export async function runAction(path, input) {
   if (!input || !actions.has(input.action)) throw new Error('Unsupported Git action.');
   if (input.action !== 'fetch' && input.confirmed !== true) throw new Error('Confirm this Git action first.');
@@ -21,7 +34,19 @@ export async function runAction(path, input) {
     if (input.action === 'fetch') {
       if (!(await git(path, ['remote'])).trim()) throw new Error('No remotes configured for this repository.');
       await git(path, ['fetch', '--all', '--no-prune', '--no-prune-tags', '--no-recurse-submodules'], { write: true });
-      return { message: 'Fetched remotes. Your branch and working files are unchanged.' };
+      // Then bring the current branch up to date, but only by fast-forward: never a merge commit, never with local edits in the way.
+      const current = (await git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { allowMissing: true })).trim();
+      const [upstream = '', track = ''] = current ? (await git(path, ['for-each-ref', '--format=%(upstream:short)%00%(upstream:track)', 'refs/heads/' + current])).trim().split('\0') : [];
+      if (upstream && track.includes('gone')) return { message: 'Fetched remotes. The upstream branch ' + upstream + ' no longer exists, so "' + current + '" was not updated.' };
+      if (!current) return { message: 'Fetched remotes. HEAD is detached, so no branch was updated.' };
+      if (!upstream) return { message: 'Fetched remotes. "' + current + '" has no upstream branch, so it was not updated. Use Pull into current branch on a remote branch.' };
+      if (await operationState(path)) return { message: 'Fetched remotes. Finish the current operation before updating "' + current + '".' };
+      const [ahead, behind] = (await git(path, ['rev-list', '--left-right', '--count', 'HEAD...' + upstream])).trim().split(/\s+/).map(Number);
+      if (!behind) return { message: 'Fetched remotes. "' + current + '" is ' + (ahead ? 'ahead of ' + upstream + ' by ' + ahead + ' commit' + (ahead === 1 ? '' : 's') + '.' : 'up to date.') };
+      if (ahead) return { message: 'Fetched remotes. "' + current + '" has diverged from ' + upstream + ' (' + ahead + ' ahead, ' + behind + ' behind), so it was not updated. To merge the remote changes in, right-click ' + upstream + ' and choose Pull into current branch.' };
+      if (await git(path, ['status', '--porcelain=v1', '--untracked-files=all'])) return { message: 'Fetched remotes. "' + current + '" is ' + behind + ' commit' + (behind === 1 ? '' : 's') + ' behind ' + upstream + ', but you have uncommitted changes, so it was not updated.' };
+      await git(path, ['merge', '--ff-only', '--no-autostash', upstream], { write: true });
+      return { message: 'Fetched remotes and fast-forwarded "' + current + '" by ' + behind + ' commit' + (behind === 1 ? '' : 's') + ' to ' + upstream + '.' };
     }
     const head = (await git(path, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { allowMissing: true })).trim();
     const branch = (await git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD'], { allowMissing: true })).trim();
@@ -53,10 +78,10 @@ export async function runAction(path, input) {
       if (resolved !== hash.toLowerCase()) throw new Error('Select a commit, not another Git object.');
     }
     let branchRef = '';
-    if (action === 'checkout-branch' || action === 'merge-branch') {
+    if (action === 'checkout-branch' || action === 'merge-branch' || action === 'pull-branch') {
       // The pill the user clicked must still point at the commit they saw.
       branchRef = input.ref;
-      if (typeof branchRef !== 'string' || !/^refs\/(heads|remotes)\/[^-]/.test(branchRef) || branchRef.length > 400 || branchRef.includes('\0')) throw new Error('Choose a branch.');
+      if (typeof branchRef !== 'string' || !new RegExp(action === 'pull-branch' ? '^refs/remotes/[^-]' : '^refs/(heads|remotes)/[^-]').test(branchRef) || branchRef.length > 400 || branchRef.includes('\0')) throw new Error('Choose a branch.');
       await git(path, ['check-ref-format', branchRef]);
       if ((await git(path, ['rev-parse', '--verify', branchRef + '^{commit}'])).trim() !== hash.toLowerCase()) throw new Error('That branch moved. Refresh and confirm the action again.');
     }
@@ -115,8 +140,8 @@ export async function runAction(path, input) {
     }
     // Refuse dirty worktrees even for hard reset: never silently destroy uncommitted work.
     if (await git(path, ['status', '--porcelain=v1', '--untracked-files=all'])) throw new Error('Commit or stash all local changes before this action.');
-    if (['merge', 'merge-branch', 'rebase', 'reset', 'drop'].includes(action) && !branch) throw new Error('Check out a local branch first; HEAD is detached.');
-    let args;
+    if (['merge', 'merge-branch', 'pull-branch', 'rebase', 'reset', 'drop'].includes(action) && !branch) throw new Error('Check out a local branch first; HEAD is detached.');
+    let args, doneMessage = 'Git action completed.';
     if (action === 'checkout') args = ['checkout', '--detach', hash];
     else if (action === 'checkout-branch') {
       if (branchRef.startsWith('refs/heads/')) {
@@ -126,13 +151,25 @@ export async function runAction(path, input) {
         // Remote-only branch: create a local branch that tracks it, as VS Code Git Graph does.
         const local = branchRef.replace(/^refs\/remotes\/[^/]+\//, '');
         if (!local || local === branchRef || local === 'HEAD') throw new Error('Choose a branch.');
-        if ((await git(path, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + local], { allowMissing: true })).trim()) throw new Error('A local branch named "' + local + '" already exists. Check that one out instead.');
-        args = ['checkout', '--no-recurse-submodules', '--track', '-b', local, branchRef.slice('refs/remotes/'.length)];
+        if ((await git(path, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + local], { allowMissing: true })).trim()) {
+          // Like VS Code Git Graph: use the local branch that already has this name. It may be behind the remote.
+          if (local === branch) throw new Error('"' + local + '" is already checked out. Use Pull into current branch on the remote branch to update it.');
+          args = ['checkout', '--no-recurse-submodules', local, '--'];
+          if (input.pull === true) {
+            // "Checkout the existing branch & pull changes", as in VS Code Git Graph.
+            await git(path, args, { write: true });
+            return { message: 'Checked out "' + local + '". ' + await pullRemoteBranch(path, branchRef, local) };
+          }
+          doneMessage = 'Checked out the existing local branch "' + local + '". It may be behind ' + branchRef.slice('refs/remotes/'.length) + '; use Pull into current branch on the remote branch to update it.';
+        } else args = ['checkout', '--no-recurse-submodules', '--track', '-b', local, branchRef.slice('refs/remotes/'.length)];
       }
     }
     else if (action === 'merge-branch') {
       if (branchRef === 'refs/heads/' + branch) throw new Error('Choose a different branch to merge into the current one.');
       args = ['merge', '--no-edit', '--no-autostash', branchRef];
+    }
+    else if (action === 'pull-branch') {
+      return { message: await pullRemoteBranch(path, branchRef, branch) };
     }
     else if (action === 'merge') args = ['merge', '--no-edit', '--no-autostash', hash];
     else if (action === 'rebase') args = ['rebase', '--rebase-merges', '--no-update-refs', '--no-autostash', hash];
@@ -152,7 +189,7 @@ export async function runAction(path, input) {
       args = [action, ...(action === 'revert' ? ['--no-edit'] : []), ...(mainline ? ['-m', String(mainline)] : []), hash];
     }
     await git(path, args, { write: true });
-    return { message: 'Git action completed.' };
+    return { message: doneMessage };
   });
 }
 

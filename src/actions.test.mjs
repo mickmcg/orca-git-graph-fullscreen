@@ -314,8 +314,70 @@ test('branch actions check out local and remote branches and merge them by name'
   assert.equal(await r.git('rev-parse', '--abbrev-ref', 'only-remote@{upstream}'), 'origin/only-remote');
   await r.git('checkout', 'main'); await r.git('branch', '-D', 'only-remote');
   await r.git('branch', 'only-remote', a);
-  await assert.rejects(branchAct('checkout-branch', 'refs/remotes/origin/only-remote', b), /already exists/);
+  await branchAct('checkout-branch', 'refs/remotes/origin/only-remote', b);
+  assert.equal(await r.git('branch', '--show-current'), 'only-remote');
+  assert.equal(await r.git('rev-parse', 'HEAD'), a);
+  await assert.rejects(branchAct('checkout-branch', 'refs/remotes/origin/only-remote', b), /already checked out/);
+  await r.git('checkout', 'main');
   await branchAct('merge-branch', 'refs/heads/feature/a', a);
   assert.equal(await r.git('rev-parse', 'HEAD'), a);
   await r.file('dirty', 'x'); await assert.rejects(branchAct('merge-branch', 'refs/remotes/origin/only-remote', b), /Commit or stash/);
+});
+
+test('pull-branch fetches one remote branch and merges it into the current branch', async t => {
+  const r = await repo(t); await r.commit('root');
+  const remote = await mkdtemp(join(tmpdir(), 'graph-remote-')); t.after(() => rm(remote, { recursive: true, force: true }));
+  await exec('git', ['init', '--bare', '-b', 'main', remote]);
+  await r.git('remote', 'add', 'origin', remote);
+  await r.git('checkout', '-b', 'topic'); await r.commit('t1'); await r.git('push', '-u', 'origin', 'topic');
+  const other = await mkdtemp(join(tmpdir(), 'graph-other-')); t.after(() => rm(other, { recursive: true, force: true }));
+  await exec('git', ['clone', '-q', '-b', 'topic', remote, other]);
+  const og = (...args) => exec('git', ['-C', other, '-c', 'user.name=O', '-c', 'user.email=o@example.invalid', ...args]);
+  await writeFile(join(other, 'more'), 'x'); await og('add', '--all'); await og('commit', '-q', '-m', 'more'); await og('push', '-q', 'origin', 'topic');
+  await r.git('fetch', 'origin'); // the user sees the new remote tip in the graph
+  const old = await r.git('rev-parse', 'topic');
+  const tip = await r.git('rev-parse', 'origin/topic');
+  assert.notEqual(old, tip);
+  await assert.rejects(r.act('pull-branch', { ref: 'refs/heads/topic', hash: old }), /Choose a branch/);
+  await assert.rejects(r.act('pull-branch', { ref: 'refs/remotes/origin/topic', hash: old }), /moved/);
+  const result = await r.act('pull-branch', { ref: 'refs/remotes/origin/topic', hash: tip });
+  assert.match(result.message, /Pulled origin\/topic/);
+  assert.equal(await r.git('rev-parse', 'HEAD'), tip);
+  assert.match((await r.act('pull-branch', { ref: 'refs/remotes/origin/topic', hash: tip })).message, /up to date/);
+});
+
+test('fetch fast-forwards a clean current branch to its upstream and never merges', async t => {
+  const remote = await repo(t); await remote.commit('base');
+  const r = await repo(t); await r.git('remote', 'add', 'origin', remote.path); await r.git('fetch', 'origin'); await r.git('checkout', '-B', 'main', '--track', 'origin/main');
+  assert.match((await runAction(r.path, { action: 'fetch' })).message, /up to date/);
+  const next = await remote.commit('one'); const tip = await remote.commit('two');
+  const result = await runAction(r.path, { action: 'fetch' });
+  assert.match(result.message, /fast-forwarded "main" by 2 commits/);
+  assert.equal(await r.git('rev-parse', 'HEAD'), tip);
+  assert.notEqual(next, tip);
+  const local = await r.commit('local'); await remote.commit('three');
+  assert.match((await runAction(r.path, { action: 'fetch' })).message, /diverged/);
+  assert.equal(await r.git('rev-parse', 'HEAD'), local);
+  await r.git('checkout', '-b', 'no-upstream');
+  assert.match((await runAction(r.path, { action: 'fetch' })).message, /no upstream/);
+});
+
+test('checking out an existing local branch from its remote can also pull, merging when diverged', async t => {
+  const r = await repo(t); await r.commit('root');
+  const remote = await mkdtemp(join(tmpdir(), 'graph-remote-')); t.after(() => rm(remote, { recursive: true, force: true }));
+  await exec('git', ['init', '--bare', '-b', 'main', remote]);
+  await r.git('remote', 'add', 'origin', remote);
+  await r.git('checkout', '-b', 'ui'); await r.commit('ui1'); await r.git('push', '-u', 'origin', 'ui');
+  const other = await mkdtemp(join(tmpdir(), 'graph-other-')); t.after(() => rm(other, { recursive: true, force: true }));
+  await exec('git', ['clone', '-q', '-b', 'ui', remote, other]);
+  const og = (...args) => exec('git', ['-C', other, '-c', 'user.name=O', '-c', 'user.email=o@example.invalid', ...args]);
+  await writeFile(join(other, 'remote-file'), 'x'); await og('add', '--all'); await og('commit', '-q', '-m', 'remote work'); await og('push', '-q', 'origin', 'ui');
+  await r.commit('local-only'); // local ui now has a commit the remote lacks
+  await r.git('fetch', 'origin'); await r.git('checkout', 'main');
+  const tip = await r.git('rev-parse', 'origin/ui');
+  const result = await r.act('checkout-branch', { ref: 'refs/remotes/origin/ui', hash: tip, pull: true });
+  assert.match(result.message, /Checked out "ui"\. Pulled origin\/ui into ui/);
+  assert.equal(await r.git('branch', '--show-current'), 'ui');
+  assert.equal((await r.git('show', '-s', '--format=%P', 'HEAD')).split(' ').length, 2);
+  assert.equal(await r.git('merge-base', '--is-ancestor', tip, 'HEAD').then(() => 'yes'), 'yes');
 });

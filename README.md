@@ -6,12 +6,21 @@ A full-screen Git graph for [Orca](https://onorca.dev). It opens as a normal edi
 
 This is a fork of [Ky1ezer0/orca-git-graph](https://github.com/Ky1ezer0/orca-git-graph) (MIT), which provides the history view, the confirmed Git actions and most of the plumbing. Thank you to the original author. The layout and look are inspired by the Git Graph experience in VS Code. This project is not affiliated with it and contains none of its code.
 
-Requires Orca 1.4.248+ and Git.
+Requires Orca 1.4.274+ and Git.
+
+## Upgrading from 1.2
+
+- Needs Orca 1.4.274 or newer (custom panel icon).
+- The `+` tab-menu entry is gone, because Orca names its files `untitled-N.git-graph`. Use the **Open full screen** button at the top of the Git Graph sidebar panel instead.
+- The toolbar **Pull** now also fast-forwards the current branch to its upstream when that is safe.
 
 ## Open it
 
-- Run **Git Graph: Open** from Orca's command palette. It opens a tab named **Git Graph** for the active workspace.
-- Or choose **Git Graph** from the tab bar `+` menu. Orca names those files `untitled-N.git-graph` and creates them in your project, so the palette command is tidier.
+- Open the **Git Graph** panel in Orca's right sidebar and click the **Open full screen** button at the top. This works in every project.
+- Or run **Git Graph: Open** from Orca's command palette, if your Orca has one. It opens a tab named **Git Graph** for the active workspace.
+- Once you have opened it in a project, **Git Graph** also shows up in that project's Cmd+P file search.
+
+There is deliberately no entry in the tab bar `+` menu: Orca names files created there `untitled-N.git-graph` and puts them in your project root.
 
 The command keeps its document in `.orca/git-graph/`, and adds that folder to your repository's local `.git/info/exclude`. It never edits your `.gitignore`.
 
@@ -35,7 +44,7 @@ The command keeps its document in `.orca/git-graph/`, and adds that folder to yo
 
 ## Git actions
 
-Right-click a commit (or a branch pill, see above) for checkout, branch, merge, rebase, cherry-pick, revert, reset, drop, tag, and stash actions. Every action asks for confirmation, disables Git hooks and signing, and refuses to run on a dirty working tree where that would lose work. **Pull** only fetches. The one network write is the optional tag push described above, which you opt into per tag.
+Right-click a commit (or a branch pill, see above) for checkout, branch, merge, rebase, cherry-pick, revert, reset, drop, tag, and stash actions. Every action asks for confirmation, disables Git hooks and signing, and refuses to run on a dirty working tree where that would lose work. The toolbar **Pull** button fetches all remotes, then fast-forwards the current branch to its upstream when that is safe (clean working tree, no divergence); it never creates a merge commit. The one network write is the optional tag push described above, which you opt into per tag.
 
 ## Install
 
