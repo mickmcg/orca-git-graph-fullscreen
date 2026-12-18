@@ -401,6 +401,7 @@ async function loadHistory(append = false, quiet = false) {
     }
     Object.assign(state, { historyRef: ui.ref.value, branch: result.branch, operation: result.operation || '', commits: append ? [...state.commits, ...result.commits] : result.commits, refs: result.refs, head: result.head, snapshot: result.snapshot });
     if (!append) { state.workingTree = result.workingTree || null; state.workingSnapshot = result.workingSnapshot; }
+    syncWorkspaceBranch(result.branch);
     renderRefs(); renderCommits();
     ui['operation-bar'].hidden = !state.operation;
     ui['operation-message'].textContent = state.operation ? state.operation + ' in progress. Resolve and stage conflicts outside Git Graph, then Continue, or Abort.' : '';
@@ -436,6 +437,13 @@ surface.then(info => {
     ui.workspace.value = id; ui.workspace.dispatchEvent(new Event('change'));
   });
 });
+function workspaceLabel(w) { return w.path.replace(/[/\\]+$/, '').split(/[/\\]/).at(-1) + ' · ' + (w.branch || w.name); }
+// Orca's workspace list can lag behind Git, so the repository dropdown follows the branch Git reports.
+function syncWorkspaceBranch(branch) {
+  const w = state.workspaces.find(x => x.id === ui.workspace.value), option = ui.workspace.selectedOptions[0];
+  if (!w || !option || w.branch === branch) return;
+  w.branch = branch; option.textContent = workspaceLabel(w);
+}
 async function refresh() {
   if (state.actionBusy) return;
   closeMenu();
@@ -447,7 +455,7 @@ async function refresh() {
     if (controller.signal.aborted) return;
     const previous = ui.workspace.value;
     state.workspaces = result.workspaces;
-    ui.workspace.replaceChildren(...result.workspaces.map(w => new Option(w.path.replace(/[/\\]+$/, '').split(/[/\\]/).at(-1) + ' · ' + (w.branch || w.name), w.id)));
+    ui.workspace.replaceChildren(...result.workspaces.map(w => new Option(workspaceLabel(w), w.id)));
     ui.workspace.value = result.workspaces.some(w => w.id === previous) ? previous : result.selectedId || result.workspaces[0]?.id || '';
     ui.workspace.title = result.workspaces.find(w => w.id === ui.workspace.value)?.path || '';
     state.workspaceNotice = [result.remoteCount ? 'Remote workspaces are not supported in this version.' : '', result.truncated ? 'Orca returned a partial workspace list.' : ''].filter(Boolean).join(' ');

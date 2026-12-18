@@ -8,6 +8,10 @@ This is a fork of [Ky1ezer0/orca-git-graph](https://github.com/Ky1ezer0/orca-git
 
 Requires Orca 1.4.274+ and Git.
 
+## What's new in 1.4.1
+
+- The Repository dropdown now shows the branch Git reports, so it updates right after a checkout and when the branch is switched outside Git Graph (terminal, AI agent).
+
 ## What's new in 1.4
 
 - Side-by-side diffs in the diff tab, with an Inline toggle.

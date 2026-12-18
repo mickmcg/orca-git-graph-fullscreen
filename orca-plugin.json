@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "git-graph-fullscreen",
   "name": "Git Graph (Full Screen)",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "license": "MIT",
   "author": {
     "name": "Mick McGuinness",
